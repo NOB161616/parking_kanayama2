@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>駐車場 空き状況</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #E9EDF1;
+    --ink: #1C2633;
+    --muted: #5B6675;
+    --panel: #18263B;
+    --panel-edge: #2A3B55;
+    --lamp-on: #34C759;
+    --lamp-full: #E8402F;
+    --lamp-off: #3A4A62;
+    --asphalt: #3B4350;
+    --line: #F2F4F7;
+    --slot-taken: #556070;
+    --button: #18263B;
+    --button-ink: #FFFFFF;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #0F1724;
+      --ink: #E6EBF2;
+      --muted: #9AA6B6;
+      --panel: #1B2A41;
+      --panel-edge: #33476A;
+      --lamp-off: #2C3B52;
+      --asphalt: #2A313C;
+      --line: #C9D0DA;
+      --slot-taken: #46505F;
+      --button: #E6EBF2;
+      --button-ink: #0F1724;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { height: 100%; }
+  body {
+    min-height: 100%;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    line-height: 1.7;
+    padding: calc(env(safe-area-inset-top, 0px) + 28px) 20px calc(env(safe-area-inset-bottom, 0px) + 32px);
+  }
+  main { max-width: 420px; margin: 0 auto; text-align: center; }
+  .lot-name { font-size: 1.05rem; font-weight: 700; color: var(--muted); }
+
+  /* 看板パネル：「空／満」表示灯 */
+  .sign {
+    margin: 16px 0 20px;
+    background: var(--panel);
+    border: 3px solid var(--panel-edge);
+    border-radius: 18px;
+    padding: 24px 20px 20px;
+    color: #FFFFFF;
+  }
+  .lamps { display: flex; justify-content: center; gap: 16px; }
+  .lamp {
+    width: 104px; height: 104px;
+    border-radius: 14px;
+    display: grid; place-items: center;
+    font-size: 4.4rem; font-weight: 900; line-height: 1;
+    background: var(--lamp-off);
+    color: rgba(255,255,255,.18);
+    transition: background .4s, color .4s, box-shadow .4s;
+  }
+  .state-available .lamp-a { background: var(--lamp-on); color: #FFF; box-shadow: 0 0 28px rgba(52,199,89,.55); }
+  .state-full .lamp-f { background: var(--lamp-full); color: #FFF; box-shadow: 0 0 28px rgba(232,64,47,.55); }
+  .count { margin-top: 16px; font-size: 1.1rem; font-weight: 700; }
+  .count strong { font-size: 2rem; font-weight: 900; margin: 0 4px; }
+  .count small { display: block; font-size: .9rem; font-weight: 400; opacity: .75; }
+
+  /* 区画図（実際の配置図を座標で再現） */
+  .lot {
+    background: var(--asphalt);
+    border-radius: 10px;
+    padding: 10px;
+    margin-bottom: 8px;
+  }
+  .lot-map { position: relative; width: 100%; aspect-ratio: 500 / 380; }
+  .slot {
+    position: absolute;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border: 2px solid var(--line);
+    color: #FFFFFF; line-height: 1.2;
+  }
+  .slot .no { font-weight: 900; font-size: 1.15rem; }
+  .slot .st { font-size: .72rem; }
+  .slot.taken { background: var(--slot-taken); }
+  .slot.free { background: var(--lamp-on); box-shadow: 0 0 14px rgba(52,199,89,.6); z-index: 1; }
+  .slot.free .st { font-weight: 900; font-size: .8rem; }
+  .front {
+    position: absolute; left: 22%; width: 56%; bottom: 3%;
+    color: #FFFFFF; font-size: .85rem; font-weight: 700;
+  }
+  .legend { display: flex; justify-content: center; gap: 16px; font-size: .85rem; color: var(--muted); margin-bottom: 18px; }
+  .legend span::before {
+    content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 2px;
+    margin-right: 6px; vertical-align: -1px;
+  }
+  .legend .lg-free::before { background: var(--lamp-on); }
+  .legend .lg-taken::before { background: var(--slot-taken); }
+
+  .notice {
+    font-size: 1rem; text-align: left;
+    padding: 12px 16px; margin-bottom: 16px;
+    border-left: 4px solid var(--panel-edge);
+    background: rgba(127,140,160,.12);
+    border-radius: 4px;
+  }
+  .notice:empty { display: none; }
+  .updated { font-size: .9rem; color: var(--muted); margin-bottom: 24px; }
+  .updated:empty { display: none; }
+  .call {
+    display: block; background: var(--button); color: var(--button-ink);
+    text-decoration: none; font-weight: 700; font-size: 1.1rem;
+    padding: 16px; border-radius: 12px;
+  }
+  .call:focus-visible, .map:focus-visible { outline: 3px solid var(--lamp-on); outline-offset: 3px; }
+  .map { display: inline-block; margin-top: 14px; color: var(--ink); font-size: .95rem; }
+
+  /* お問い合わせフォーム（ページ内で直接入力） */
+  .inquiry {
+    text-align: left; margin-top: 8px;
+    background: rgba(127,140,160,.10);
+    border: 1px solid rgba(127,140,160,.35);
+    border-radius: 14px; padding: 20px 18px;
+  }
+  .inquiry h2 { font-size: 1.15rem; font-weight: 900; margin-bottom: 4px; }
+  .inquiry .lead { font-size: .9rem; color: var(--muted); margin-bottom: 14px; }
+  .field { margin-bottom: 14px; border: 0; padding: 0; }
+  .field > label, .field > legend { display: block; font-weight: 700; font-size: .95rem; margin-bottom: 4px; padding: 0; }
+  .req { color: var(--lamp-full); font-size: .8rem; margin-left: 6px; }
+  .opt { color: var(--muted); font-size: .8rem; font-weight: 400; margin-left: 6px; }
+  .inquiry input[type=text], .inquiry input[type=tel], .inquiry input[type=email], .inquiry textarea {
+    width: 100%; font: inherit; font-size: 16px; /* iOSの自動ズーム防止 */
+    padding: 10px 12px; border-radius: 8px;
+    border: 1px solid rgba(127,140,160,.6);
+    background: var(--paper); color: var(--ink);
+  }
+  .inquiry textarea { min-height: 110px; resize: vertical; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  .choices label { display: flex; align-items: center; gap: 6px; font-size: 1rem; }
+  .choices input { width: 20px; height: 20px; accent-color: var(--lamp-on); }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .inquiry button {
+    width: 100%; margin-top: 4px; border: 0; cursor: pointer;
+    background: var(--button); color: var(--button-ink);
+    font: inherit; font-weight: 700; font-size: 1.1rem;
+    padding: 16px; border-radius: 12px;
+  }
+  .inquiry button:disabled { opacity: .55; cursor: wait; }
+  .inquiry input:focus-visible, .inquiry textarea:focus-visible, .inquiry button:focus-visible {
+    outline: 3px solid var(--lamp-on); outline-offset: 2px;
+  }
+  .form-msg { margin-top: 12px; font-size: .95rem; }
+  .form-msg:empty { display: none; }
+  .form-msg.error { color: var(--lamp-full); font-weight: 700; }
+  .thanks { text-align: center; padding: 12px 0; }
+  .thanks strong { display: block; font-size: 1.2rem; margin-bottom: 6px; }
+  @media (prefers-reduced-motion: reduce) { .lamp { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="lot-name" id="lotName"></p>
+
+  <section class="sign" id="sign" aria-live="polite">
+    <div class="lamps" aria-hidden="true">
+      <div class="lamp lamp-a">空</div>
+      <div class="lamp lamp-f">満</div>
+    </div>
+    <p class="count" id="count">空き状況を確認中です</p>
+  </section>
+
+  <section class="lot" aria-label="区画図">
+    <div class="lot-map" id="lotMap">
+      <p class="front">手前（入口）</p>
+    </div>
+  </section>
+  <div class="legend"><span class="lg-free">空き</span><span class="lg-taken">契約中</span></div>
+
+  <p class="notice" id="notice"></p>
+  <p class="updated" id="updated"></p>
+
+  <section class="inquiry" id="inquiry" aria-labelledby="inqTitle" style="margin-top:8px">
+    <h2 id="inqTitle">お問い合わせ</h2>
+    <p class="lead">ご契約のご希望・ご質問はこちらから。担当者より折り返しご連絡します。</p>
+    <form id="inqForm" novalidate>
+      <div class="field">
+        <label for="f-name">お名前<span class="req">必須</span></label>
+        <input type="text" id="f-name" name="name" autocomplete="name" required>
+      </div>
+      <div class="field">
+        <label for="f-phone">電話番号<span class="req">必須</span></label>
+        <input type="tel" id="f-phone" name="phone" autocomplete="tel" inputmode="tel" required>
+      </div>
+      <div class="field">
+        <label for="f-email">メールアドレス<span class="req">必須</span></label>
+        <input type="email" id="f-email" name="email" autocomplete="email" inputmode="email" required>
+      </div>
+      <fieldset class="field">
+        <legend>お問い合わせ種別<span class="req">必須</span></legend>
+        <div class="choices">
+          <label><input type="radio" name="type" value="契約希望" checked>契約希望</label>
+          <label><input type="radio" name="type" value="空き確認">空き確認</label>
+          <label><input type="radio" name="type" value="その他">その他</label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="f-start">利用開始希望時期<span class="opt">任意</span></label>
+        <input type="text" id="f-start" name="start" placeholder="例：2月から">
+      </div>
+      <div class="field">
+        <label for="f-body">お問い合わせ内容<span class="opt">任意</span></label>
+        <textarea id="f-body" name="body"></textarea>
+      </div>
+      <!-- 迷惑送信対策（人には見えない欄。入力があれば送信しない） -->
+      <div class="hp" aria-hidden="true"><label>空欄のまま<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+      <button type="submit" id="inqSubmit">送信する</button>
+      <p class="form-msg" id="formMsg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <a class="map" id="tel" href="#"></a><br>
+  <a class="map" id="map" href="#" target="_blank" rel="noopener">地図で場所を見る</a>
+</main>
+
+<script>
+  /* ================= CONFIG（ここだけ編集） ================= */
+  const CONFIG = {
+    // Googleスプレッドシート「ウェブに公開」→ CSV で発行したURL
+    csvUrl: "https://docs.google.com/spreadsheets/d/e/2PACX-1vQiYtszPLL2S1CtYwEmutyQPDybhaaOGWvDtxYwPHziR8Fxhr8fkI9ZXYGtQjU94h6wQDZ1ExmlJBhs/pub?gid=0&single=true&output=csv",
+    lotName: "金山2丁目パーキング（名古屋市中区）",
+    // Googleフォームの送信先（金山2丁目専用フォーム。/viewform を /formResponse に替えたもの）
+    formAction: "https://docs.google.com/forms/d/e/1FAIpQLScUAAeygUGKWFErlcPmejJfUrWGCWdlDZHsm_f-zjkEsM0Bag/formResponse",
+    // 各質問の entry 番号（フォームの「事前入力したURLを取得」で確認）
+    formEntries: {
+      name:  "entry.2051436750", // お名前
+      phone: "entry.74981973",   // 電話番号
+      email: "entry.1364240641", // メールアドレス
+      type:  "entry.1467239420", // お問い合わせ種別
+      start: "entry.291885551",  // 利用開始希望時期
+      body:  "entry.713852850"   // お問い合わせ内容
+    },
+    // 送信失敗時の予備リンク（金山2丁目フォームの /viewform のURL。不要なら ""）
+    formUrl: "https://docs.google.com/forms/d/e/1FAIpQLScUAAeygUGKWFErlcPmejJfUrWGCWdlDZHsm_f-zjkEsM0Bag/viewform",
+    // 電話番号も小さく併記する場合のみ入力（不要なら ""）
+    phone: "",
+    // 地図リンク（Googleマップの共有リンクに差し替え推奨。不要なら ""）
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("名古屋市中区金山2丁目907"),
+    // 区画図の下に出す文字（入口の位置に合わせて変更）
+    frontLabel: "手前（入口）"
+  };
+  /* ========================================================= */
+
+  // 区画配置（配置図の座標。全体を 幅500 × 高さ380 として指定）
+  // 横一列に5区画、左から 1・2・3・5・6。4番は欠番。上が北
+  const SLOTS = [
+    { no: 1, x: 0,   y: 0, w: 100, h: 300 },
+    { no: 2, x: 100, y: 0, w: 100, h: 300 },
+    { no: 3, x: 200, y: 0, w: 100, h: 300 },
+    { no: 5, x: 300, y: 0, w: 100, h: 300 },
+    { no: 6, x: 400, y: 0, w: 100, h: 300 }
+  ];
+  const W = 500, H = 380;
+
+  document.getElementById("lotName").textContent = CONFIG.lotName;
+  document.querySelector(".front").textContent = CONFIG.frontLabel;
+  document.title = CONFIG.lotName + " 空き状況";
+  const tel = document.getElementById("tel");
+  if (CONFIG.phone) {
+    tel.href = "tel:" + CONFIG.phone.replace(/[^0-9+]/g, "");
+    tel.textContent = "お急ぎの方はお電話で（" + CONFIG.phone + "）";
+  } else { tel.nextElementSibling.remove(); tel.remove(); }
+  const map = document.getElementById("map");
+  if (CONFIG.mapUrl) { map.href = CONFIG.mapUrl; } else { map.remove(); }
+
+  function parseCsv(text) {
+    const rows = []; let row = []; let cell = ""; let q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (c === '"') { q = false; }
+        else { cell += c; }
+      } else if (c === '"') { q = true; }
+      else if (c === ",") { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cell); rows.push(row); row = []; cell = "";
+      } else { cell += c; }
+    }
+    if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  function render(data) {
+    const mapEl = document.getElementById("lotMap");
+    mapEl.querySelectorAll(".slot").forEach(el => el.remove());
+    SLOTS.forEach(s => {
+      const free = data[String(s.no)] === "空き";
+      const el = document.createElement("div");
+      el.className = "slot " + (free ? "free" : "taken");
+      el.style.left = (s.x / W * 100) + "%";
+      el.style.top = (s.y / H * 100) + "%";
+      el.style.width = (s.w / W * 100) + "%";
+      el.style.height = (s.h / H * 100) + "%";
+      el.setAttribute("aria-label", s.no + "番 " + (free ? "空き" : "契約中"));
+      el.innerHTML = '<span class="no">' + s.no + '</span><span class="st">' + (free ? "空き" : "契約中") + "</span>";
+      mapEl.appendChild(el);
+    });
+
+    const freeNos = SLOTS.filter(s => data[String(s.no)] === "空き").map(s => s.no).sort((a, b) => a - b);
+    const sign = document.getElementById("sign");
+    const count = document.getElementById("count");
+    if (freeNos.length > 0) {
+      sign.className = "sign state-available";
+      count.innerHTML = "空きあり　残り<strong>" + freeNos.length + "</strong>台" +
+        "<small>空き区画：" + freeNos.map(n => n + "番").join("、") + "（全" + SLOTS.length + "台）</small>";
+    } else {
+      sign.className = "sign state-full";
+      count.innerHTML = "ただいま満車です<small>全" + SLOTS.length + "台</small>";
+    }
+    document.getElementById("notice").textContent = data["お知らせ"] || "";
+    document.getElementById("updated").textContent = data["最終更新"] ? "最終更新：" + data["最終更新"] : "";
+  }
+
+  async function load() {
+    try {
+      const res = await fetch(CONFIG.csvUrl + "&t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      const data = {};
+      parseCsv(await res.text()).forEach(r => { if (r[0]) data[r[0].trim()] = (r[1] || "").trim(); });
+      render(data);
+    } catch (e) {
+      document.getElementById("sign").className = "sign";
+      document.getElementById("count").textContent = "空き情報を読み込めませんでした。お問い合わせフォームからご確認ください。";
+    }
+  }
+  load();
+
+  /* ===== お問い合わせ送信（ページ内フォーム → Googleフォームへ直接送信） ===== */
+  const inqForm = document.getElementById("inqForm");
+  const inqBtn = document.getElementById("inqSubmit");
+  const formMsg = document.getElementById("formMsg");
+
+  function showError(text, withLink) {
+    formMsg.className = "form-msg error";
+    formMsg.textContent = text;
+    if (withLink && CONFIG.formUrl && !CONFIG.formUrl.includes("XXXXXXXX")) {
+      const a = document.createElement("a");
+      a.href = CONFIG.formUrl; a.target = "_blank"; a.rel = "noopener";
+      a.textContent = "こちらのフォームから送信できます";
+      formMsg.append(" ", a);
+    }
+  }
+
+  inqForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(inqForm);
+    const v = k => (fd.get(k) || "").toString().trim();
+
+    // 入力チェック
+    if (!v("name")) { showError("お名前を入力してください。"); document.getElementById("f-name").focus(); return; }
+    if (v("phone").replace(/[^0-9]/g, "").length < 10) { showError("電話番号を正しく入力してください。"); document.getElementById("f-phone").focus(); return; }
+    if (!v("email")) { showError("メールアドレスを入力してください。"); document.getElementById("f-email").focus(); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v("email"))) { showError("メールアドレスの形式をご確認ください。"); document.getElementById("f-email").focus(); return; }
+
+    const done = () => {
+      inqForm.innerHTML = '<div class="thanks"><strong>送信しました</strong>お問い合わせありがとうございます。<br>担当者より折り返しご連絡します。</div>';
+      document.getElementById("inquiry").scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+
+    if (v("website")) { done(); return; } // 迷惑送信は送らずに完了表示のみ
+
+    // 送信先が未設定の間は送らない（誤って「送信しました」と出さないため）
+    if (CONFIG.formAction.includes("XXXXXXXX")) { showError("ただいまお問い合わせフォームの準備中です。"); return; }
+
+    const params = new URLSearchParams();
+    const labels = { name: "お名前", phone: "電話番号", email: "メール", type: "種別", start: "利用開始希望時期", car: "車種" };
+    const extras = []; // entry番号が未設定の項目は本文へ回す
+    Object.entries(CONFIG.formEntries).forEach(([key, entry]) => {
+      if (key === "body" || !v(key)) return;
+      if (/^entry\.\d+$/.test(entry)) params.append(entry, v(key));
+      else extras.push("【" + (labels[key] || key) + "】" + v(key));
+    });
+    const bodyText = [extras.join("\n"), v("body")].filter(Boolean).join("\n\n");
+    if (bodyText && /^entry\.\d+$/.test(CONFIG.formEntries.body)) params.append(CONFIG.formEntries.body, bodyText);
+
+    inqBtn.disabled = true; inqBtn.textContent = "送信中…";
+    formMsg.className = "form-msg"; formMsg.textContent = "";
+    try {
+      // Googleフォームは他サイトからの応答を読ませないため no-cors で送信（結果は確認不可）
+      await fetch(CONFIG.formAction, { method: "POST", mode: "no-cors", body: params });
+      done();
+    } catch (e) {
+      inqBtn.disabled = false; inqBtn.textContent = "送信する";
+      showError("送信できませんでした。通信状況をご確認のうえ、もう一度お試しください。", true);
+    }
+  });
+</script>
+</body>
+</html>
